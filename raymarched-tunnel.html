@@ -259,6 +259,15 @@
               <option value="36">Spectral interference</option>
               <option value="37">Ink and silver</option>
               <option value="38">False-color thermal</option>
+              <option value="39">Glacier chrome</option>
+              <option value="40">Cherry lacquer</option>
+              <option value="41">Oxidized copper</option>
+              <option value="42">Amethyst and lime</option>
+              <option value="43">Black and gold</option>
+              <option value="44">Peach and periwinkle</option>
+              <option value="45">Cobalt and acid</option>
+              <option value="46">Aurora glass · animated</option>
+              <option value="47">Iridescent foil · animated</option>
             </select>
           </div>
           <div>
@@ -15904,21 +15913,6 @@ fn exhibitMedium(world: vec3f, cellFootprint: f32) -> vec2f {
       density = paper * (3.16 * studs + (0.64 * floors + 0.47 * section) * (1.0 - smoothstep(0.0, 0.12, closest))) + 0.81 * lines;
       heat = 0.24 + 0.71 * studs;
     }
-    case 33u: {
-      let tower = floor(p.z / spacing + 0.5) + 0.61 * sign(xy.x);
-      let antenna = vec3f(abs(xy.x) - 2.16 - 0.51 * sin(tower * 1.95),
-        xy.y - (0.73 + 0.57 * cos(2.41 * tower)), repeatAxis(p.z, spacing));
-      let signal = length(antenna * vec3f(0.91, 0.77, 0.68));
-      let rings = abs(repeatAxis(signal - 0.66 * time + 0.22 * tower, 0.53));
-      let broadcast = exp(-15.0 * rings) * exp(-0.47 * signal) * smoothstep(-0.23, 0.56, antenna.y + 0.19 * antenna.z);
-      let aerial = exp(-13.0 * length(antenna.xz)) * exp(-0.41 * abs(antenna.y)) * (1.0 - smoothstep(0.49, 0.71, antenna.y));
-      let pulse = 0.51 + 0.49 * cos(signal * 8.4 - time * 3.0);
-      let rooftop = max(abs(antenna.x) - 0.51, abs(antenna.z) - 0.68);
-      let skyline = exp(-8.1 * abs(rooftop)) * (1.0 - smoothstep(-0.83, -0.65, antenna.y))
-        * (0.72 + 0.23 * sin(24.0 * antenna.y) * cos(17.0 * antenna.z));
-      density = 1.73 * broadcast * (0.31 + 0.69 * grain.g) + 2.8 * aerial + 0.88 * skyline;
-      heat = 0.16 + 0.83 * max(pulse * min(1.0, broadcast * 1.51), aerial);
-    }
     default: {
       let coils = rotate2(turns, p.z * 0.38 + 0.22 * sin(time * 0.63));
       let wave = sin(3.13 * coils.x + 1.13 * p.z) * sin(3.0 * coils.y - 0.76 * p.z + time);
@@ -15979,7 +15973,7 @@ fn exhibitVolumeMain(@builtin(position) pixel: vec4f) -> @location(0) vec4f {
   var travel = 0.24;
   var depth = limit;
   var steps = 0u;
-  let fineVolumes = motif >= 26u && motif <= 33u;
+  let fineVolumes = motif >= 26u && motif <= 32u;
   let samples = select(106u, 132u, fineVolumes);
   for (var i = 0u; i < samples; i++) {
     if (travel >= limit || transmission < 0.018) { break; }
@@ -16051,6 +16045,314 @@ fn exhibitVolumeMain(@builtin(position) pixel: vec4f) -> @location(0) vec4f {
   let emissive = artScattering(color, eye + ray * min(12.0, travel * 0.43),
     heatMass / max(0.20, cover), 4.0 * cover * transmission);
   return vec4f(tint * vignette * (mix(color, emissive, cover) + backdrop * transmission), 1.0);
+}
+
+const BROADCAST_GRID = vec2f(8.7, 11.0);
+
+struct BroadcastBlock {
+  center: vec2f,
+  halfSize: vec2f,
+  roof: f32,
+  seed: f32,
+  mast: bool,
+}
+
+fn broadcastBlock(cell: vec2i) -> BroadcastBlock {
+  let seed = latticeValue(vec3i(cell, 683));
+  let depth = latticeValue(vec3i(cell, 791));
+  let inner = abs(cell.x) == 1;
+  let mast = inner && ((cell.y + i32(cell.x > 0)) & 1) == 0;
+  let center = vec2f(cell) * BROADCAST_GRID + vec2f(seed - 0.5, depth - 0.5) * 0.86;
+  let roof = select(-4.0 + 12.0 * depth * depth, -3.1 + 3.6 * depth, inner);
+  return BroadcastBlock(center, vec2f(2.8 + 0.73 * seed, 3.22 + 0.96 * depth), roof, seed, mast);
+}
+
+fn broadcastBeacon(block: BroadcastBlock) -> vec3f {
+  let nearEdge = block.center.x - sign(block.center.x) * (block.halfSize.x - 1.22);
+  return vec3f(nearEdge, block.roof + 5.85, block.center.y - 0.76);
+}
+
+fn broadcastSegment(p: vec3f, a: vec3f, b: vec3f, width: f32) -> f32 {
+  let offset = b - a;
+  return length(p - a - offset * clamp(dot(p - a, offset) / dot(offset, offset), 0.0, 1.0)) - width;
+}
+
+fn broadcastMap(p: vec3f, block: BroadcastBlock) -> vec2f {
+  let q = p - vec3f(block.center.x, block.roof, block.center.y);
+  let body = exhibitBox(q + vec3f(0.0, 10.0, 0.0), vec3f(block.halfSize.x - 0.09, 10.0, block.halfSize.y - 0.09));
+  let lip = exhibitBox(q - vec3f(0.0, 0.14, 0.0), vec3f(block.halfSize.x, 0.20, block.halfSize.y));
+  let courtyard = exhibitBox(q - vec3f(0.0, 0.34, 0.0), vec3f(block.halfSize.x - 0.16, 0.23, block.halfSize.y - 0.16));
+  let parapet = max(lip, -courtyard);
+  var surface = select(vec2f(body, 1.0), vec2f(parapet, 2.0), parapet < body);
+  let shed = exhibitBox(q - vec3f(sign(block.center.x) * 1.18, 0.72, 1.63), vec3f(1.12, 0.74, 1.30));
+  let airHandlers = exhibitBox(vec3f(abs(q.x + 0.12) - 0.74, q.y - 0.38, q.z + 2.68), vec3f(0.51, 0.39, 0.88));
+  var equipment = min(shed, airHandlers);
+  if (!block.mast && abs(block.center.x) > 12.0 && block.seed > 0.53) {
+    let extension = 1.58 + 4.3 * block.seed * block.seed;
+    let upper = exhibitBox(q - vec3f(-0.29, 0.5 * extension, 0.38), vec3f(block.halfSize.x * 0.59, 0.5 * extension, block.halfSize.y * 0.58));
+    if (upper < surface.x) { surface = vec2f(upper, 1.0); }
+    let cap = exhibitBox(q - vec3f(-0.29, extension, 0.38), vec3f(block.halfSize.x * 0.62, 0.13, block.halfSize.y * 0.60));
+    equipment = min(equipment, cap);
+  }
+  if (equipment < surface.x) { surface = vec2f(equipment, 3.0); }
+  if (!block.mast) { return surface; }
+
+  let mast = p - broadcastBeacon(block);
+  let bounds = exhibitBox(mast + vec3f(0.0, 2.82, 0.0), vec3f(1.40, 3.08, 1.30));
+  if (bounds > 0.14) { return select(surface, vec2f(bounds, 4.0), bounds < surface.x); }
+  let leg = 0.24 + 0.078 * clamp(-mast.y, 0.0, 5.85);
+  let frame = vec3f(abs(mast.x) - leg, mast.y + 2.99, abs(mast.z) - leg);
+  var steel = exhibitBox(frame, vec3f(0.052, 2.94, 0.052));
+  let bay = repeatAxis(mast.y + 0.24, 0.79);
+  let rung = exhibitBox(vec3f(mast.x, bay, abs(mast.z) - leg), vec3f(leg + 0.045, 0.039, 0.048));
+  let rungSide = exhibitBox(vec3f(mast.z, bay, abs(mast.x) - leg), vec3f(leg + 0.045, 0.039, 0.048));
+  let diag = (abs(bay) / 0.395) * leg;
+  let cross = min(exhibitBox(vec3f(abs(mast.x) - diag, bay, abs(mast.z) - leg), vec3f(0.044, 0.40, 0.040)),
+    exhibitBox(vec3f(abs(mast.z) - diag, bay, abs(mast.x) - leg), vec3f(0.044, 0.40, 0.040)));
+  steel = min(steel, max(min(cross, min(rung, rungSide)), abs(mast.y + 2.97) - 2.79));
+  let strut = broadcastSegment(mast, vec3f(0.0, -0.28, 0.0), vec3f(-1.06 * sign(block.center.x), -1.35, 0.05), 0.06);
+  steel = min(steel, strut);
+  if (steel < surface.x) { surface = vec2f(steel, 4.0); }
+  let dish = mast - vec3f(-0.87 * sign(block.center.x), -1.01, 0.13);
+  let radius = length(dish.yz);
+  let bowl = max(abs(dish.x - sign(block.center.x) * (0.29 * radius * radius - 0.10)) - 0.043, radius - 0.49) * 0.77;
+  let panels = exhibitBox(vec3f(mast.x, mast.y + 0.73, abs(mast.z) - 0.36), vec3f(0.13, 0.61, 0.075));
+  if (min(bowl, panels) < surface.x) { surface = vec2f(min(bowl, panels), 5.0); }
+  let lamp = length(mast) - 0.14;
+  if (lamp < surface.x) { surface = vec2f(lamp, 6.0); }
+  return surface;
+}
+
+struct BroadcastHit {
+  distance: f32,
+  kind: f32,
+  block: BroadcastBlock,
+  steps: f32,
+}
+
+fn broadcastTrace(eye: vec3f, ray: vec3f, range: f32) -> BroadcastHit {
+  let ground = (-16.0 - eye.y) / min(-0.000001, ray.y);
+  let road = ray.y < -0.000001 && ground < range;
+  var hit = BroadcastHit(select(range, ground, road), select(0.0, 7.0, road), broadcastBlock(vec2i(0)), 0.0);
+  var cursor = 0.04;
+  for (var lot = 0u; lot < 28u && cursor < hit.distance; lot++) {
+    let probe = eye.xz + ray.xz * (cursor + 0.0005);
+    let cell = vec2i(floor(probe / BROADCAST_GRID + 0.5));
+    let local = eye.xz - vec2f(cell) * BROADCAST_GRID;
+    let edge = towerOverlap(towerSlab(local.x, ray.x, 0.5 * BROADCAST_GRID.x), towerSlab(local.y, ray.z, 0.5 * BROADCAST_GRID.y)).y;
+    if (cell.x != 0) {
+      let block = broadcastBlock(cell);
+      let off = eye - vec3f(block.center.x, block.roof, block.center.y);
+      let side = towerOverlap(towerSlab(off.x, ray.x, block.halfSize.x), towerSlab(off.z, ray.z, block.halfSize.y));
+      let tallRoof = abs(block.center.x) > 12.0 && block.seed > 0.53;
+      let roofHeight = select(1.50, 6.02, tallRoof || block.mast);
+      let region = towerOverlap(side, towerSlab(off.y - 0.5 * (roofHeight - 20.0), ray.y, 0.5 * (roofHeight + 20.0)));
+      let end = min(min(edge, hit.distance), region.y);
+      var travel = max(cursor, region.x);
+      for (var j = 0u; j < 76u && travel <= end; j++) {
+        hit.steps += 1.0;
+        let data = broadcastMap(eye + ray * travel, block);
+        let epsilon = clamp(0.00055 * travel, 0.004, 0.027);
+        if (data.x < epsilon) { return BroadcastHit(travel, data.y, block, hit.steps); }
+        travel += max(0.004, data.x * 0.80);
+      }
+    }
+    cursor = max(cursor + 0.0005, edge);
+  }
+  return hit;
+}
+
+fn broadcastSky(ray: vec3f, colors: mat2x3f) -> vec3f {
+  let low = exp(-4.1 * abs(ray.y + 0.08));
+  let dusk = exp(-8.0 * (ray.y - 0.035) * (ray.y - 0.035)) * pow(max(0.0, dot(ray, vec3f(-0.52, 0.0, 0.854))), 4.0);
+  let cloud = 0.58 + 0.24 * sin(22.0 * ray.y + 2.2 * sin(4.5 * ray.x + 2.1 * ray.z)) + 0.15 * sin(41.0 * ray.y - 7.1 * ray.x);
+  return vec3f(0.013, 0.021, 0.044) + 0.23 * colors[0]
+    + (vec3f(0.081, 0.061, 0.107) * cloud * low + vec3f(0.21, 0.079, 0.075) * dusk * cloud) * settings.geometry.w;
+}
+
+fn broadcastDomes(eye: vec3f, ray: vec3f, depth: f32, center: vec3f, cycle: f32, radiusLimit: f32) -> f32 {
+  let scale = vec3f(0.91, 1.03, 0.79);
+  let delta = (eye - center) * scale;
+  let slope = ray * scale;
+  let speed = length(slope);
+  let forward = slope / speed;
+  let midpoint = -dot(delta, forward);
+  let offset = delta + forward * midpoint;
+  let radiusSquared = dot(offset, offset);
+  if (radiusSquared > radiusLimit * radiusLimit || midpoint < -radiusLimit || midpoint > depth * speed + radiusLimit) { return 0.0; }
+
+  var glow = 0.0;
+  for (var wave = 0u; wave < 5u; wave++) {
+    let radius = (f32(wave) + cycle) * 1.48;
+    if (radius >= radiusLimit || radius < 0.16) { continue; }
+    let sampleDepth = clamp(midpoint / speed, 0.0, depth);
+    let beamWidth = min(0.30, 0.048 + sampleDepth * 1.35 * settings.shape.w / settings.view.y);
+    let outer = (radius + beamWidth) * (radius + beamWidth) - radiusSquared;
+    if (outer <= 0.0) { continue; }
+    let outerChord = sqrt(outer);
+    let innerRadius = max(0.0, radius - beamWidth);
+    let innerChord = sqrt(max(0.0, innerRadius * innerRadius - radiusSquared));
+    let falloff = smoothstep(0.16, 0.65, radius) * (1.0 - smoothstep(0.52 * radiusLimit, radiusLimit, radius));
+    for (var side = 0u; side < 2u; side++) {
+      let direction = select(-1.0, 1.0, side == 1u);
+      let nearSide = select(outerChord, innerChord, side == 1u);
+      let farSide = select(innerChord, outerChord, side == 1u);
+      let start = max(0.10, (midpoint + direction * nearSide) / speed);
+      let end = min(depth, (midpoint + direction * farSide) / speed);
+      if (end <= start) { continue; }
+      let travel = 0.5 * (start + end);
+      let p = delta + slope * travel;
+      let hemisphere = smoothstep(-0.07, 0.28, p.y / radius);
+      let latitude = abs(repeatAxis(asin(clamp(p.y / radius, -1.0, 1.0)) + 0.12, 0.38));
+      let contours = 1.0 - smoothstep(0.026, 0.085 + 0.45 * beamWidth, latitude);
+      let pattern = 0.62 + 0.38 * sin(9.0 * p.x - 6.0 * p.z + 1.7 * radius) * sin(8.0 * p.y + radius);
+      let density = min(1.0, (end - start) * 0.39 / beamWidth) * (0.08 + 0.12 * contours);
+      let grazing = 0.46 + 0.54 * (1.0 - smoothstep(0.12, 0.86, outerChord / radius));
+      let distant = (1.0 - rangeFade(travel)) * (1.0 - smoothstep(29.0, 60.0, travel));
+      glow += density * hemisphere * falloff * grazing * pattern * distant * select(1.0, 0.62, side == 1u);
+    }
+  }
+  return glow;
+}
+
+fn broadcastSignals(eye: vec3f, ray: vec3f, depth: f32, colors: mat2x3f) -> vec3f {
+  let time = settings.view.z;
+  let nearest = i32(floor(eye.z / BROADCAST_GRID.y + 0.5));
+  let kick = settings.trip.w;
+  let gain = settings.geometry.z * (0.76 + 0.60 * kick);
+  let radiusLimit = 5.1 + 1.6 * settings.geometry.z;
+  var light = vec3f(0.0);
+  for (var row = nearest - 5; row <= nearest + 5; row++) {
+    let bank = select(1, -1, (row & 1) == 0);
+    let block = broadcastBlock(vec2i(bank, row));
+    let center = broadcastBeacon(block);
+    let relative = center - eye;
+    let closest = dot(relative, ray);
+    let cycle = fract(1.74 * time + block.seed * 1.73);
+    let dome = broadcastDomes(eye, ray, depth, center - vec3f(0.0, 0.27, 0.0), cycle, radiusLimit);
+    light += (0.10 * colors[0] + colors[1]) * gain * dome * 1.66;
+    if (closest > 0.0 && closest < depth) {
+      let distance = length(relative - closest * ray);
+      let fog = 0.077 * exp(-2.1 * distance * distance) + 0.048 * exp(-0.29 * distance * distance);
+      light += gain * colors[1] * fog * (1.0 - rangeFade(closest));
+    }
+    let plane = normalize(vec3f(0.12 * f32(bank), 1.0, -0.18));
+    let incidence = dot(ray, plane);
+    if (abs(incidence) < 0.016) { continue; }
+    let travel = dot(relative, plane) / incidence;
+    if (travel < 0.19 || travel >= depth) { continue; }
+    let radial = (eye + ray * travel) - center;
+    let radius = length(radial);
+    if (radius >= radiusLimit) { continue; }
+    let phase = radius - 3.1 * time - 2.7 * block.seed;
+    let crest = abs(repeatAxis(phase, 1.82));
+    let footprint = clamp(2.0 * settings.shape.w * travel / (settings.view.y * max(0.25, abs(incidence))), 0.012, 0.48);
+    let core = (1.0 - smoothstep(0.019, 0.034 + footprint, crest)) * (0.054 / (0.054 + footprint));
+    let haze = 0.18 * exp(-10.9 * crest) + 0.042 * exp(-3.4 * crest);
+    let falloff = smoothstep(0.12, 0.65, radius) * (1.0 - smoothstep(0.46 * radiusLimit, radiusLimit, radius));
+    let lobe = 0.58 + 0.42 * pow(0.5 + 0.5 * cos(4.0 * atan2(radial.x, radial.z + 0.00001) + 0.80 * time), 3.0);
+    let visibility = (1.0 - rangeFade(travel)) * (1.0 - smoothstep(24.0, 51.0, travel));
+    light += colors[1] * gain * falloff * lobe * (0.51 * core + 0.65 * haze) * visibility;
+  }
+  return light;
+}
+
+fn broadcastShade(p: vec3f, ray: vec3f, n: vec3f, hit: BroadcastHit, colors: mat2x3f) -> vec3f {
+  let kind = hit.kind;
+  let block = hit.block;
+  let footprint = 2.0 * settings.shape.w * hit.distance / (settings.view.y * max(0.22, abs(dot(n, ray))));
+  let grain = filteredDetail(footprint, 8.0) * min(1.50, f32(settings.display.z) * 0.01);
+  let mottling = 0.50 + 0.50 * sin(8.4 * p.x + 3.3 * sin(4.18 * p.z)) * cos(7.6 * p.z + 3.1 * p.y);
+  let fabric = 0.82 + 0.31 * grain * (mottling - 0.22);
+  let q = p - vec3f(block.center.x, block.roof, block.center.y);
+  let dusk = normalize(vec3f(-0.48, 0.52, 0.72));
+  let amber = vec3f(1.0, 0.57, 0.27);
+  let blue = vec3f(0.44, 0.64, 1.0);
+  var pigment = vec3f(0.095, 0.108, 0.14) + 0.43 * colors[0];
+  var emission = vec3f(0.0);
+  var roughness = 0.44;
+  var metal = 0.25;
+  if (kind == 1.0 && n.y < 0.45) {
+    let uv = vec2f(select(q.x, q.z, abs(n.x) > abs(n.z)), q.y);
+    let spacing = vec2f(0.88, 0.93);
+    let room = vec2i(floor(uv / spacing));
+    let cell = abs(fract(uv / spacing) - 0.5);
+    let open = 1.0 - smoothstep(0.0, 0.048 + 0.61 * footprint, max(cell.x - 0.36, cell.y - 0.32));
+    let mullion = smoothstep(0.019, 0.029 + 0.36 * footprint, cell.x);
+    let frame = 1.0 - smoothstep(0.0, 0.045 + 0.34 * footprint, max(cell.x - 0.41, cell.y - 0.37));
+    let occupied = latticeValue(vec3i(room + vec2i(floor(block.center)), 331));
+    let glazing = open * mullion;
+    pigment = mix(pigment, 0.36 * pigment, frame);
+    roughness = mix(0.56, 0.24, glazing);
+    let office = mix(1.06 * amber, 0.65 * blue, smoothstep(0.55, 0.84, occupied));
+    let interior = 0.48 + 0.52 * exp(-3.3 * cell.y) + 0.13 * sin(31.0 * uv.x) * grain;
+    emission = office * glazing * interior * smoothstep(0.41, 0.74, occupied) * (0.56 + 0.46 * block.seed);
+    pigment *= 0.69 + 0.26 * smoothstep(-14.0, -1.0, q.y);
+  } else if (kind <= 2.0 || kind == 7.0) {
+    let seam = 1.0 - smoothstep(0.018, 0.041 + footprint, min(abs(repeatAxis(p.x, 1.12)), abs(repeatAxis(p.z, 2.25))));
+    let damp = smoothstep(0.05, 0.38, sin(1.93 * p.x + 0.72 * p.z) + 0.47 * sin(3.8 * p.z));
+    pigment *= (1.0 - 0.45 * seam) * (0.72 + 0.24 * damp);
+    roughness = mix(0.67, 0.22, damp * max(0.0, n.y));
+    if (kind == 7.0) {
+      let dashes = smoothstep(0.027, 0.065 + footprint, abs(repeatAxis(p.z, 3.4)) - 0.91);
+      let paint = (1.0 - smoothstep(0.048, 0.10 + footprint, abs(p.x))) * dashes;
+      pigment = 0.46 * pigment + 0.29 * paint * amber;
+    }
+  } else if (kind == 3.0) {
+    let grille = smoothstep(0.04, 0.066 + footprint, abs(repeatAxis(q.y + 0.017, 0.16)));
+    pigment = (pigment + vec3f(0.12, 0.08, 0.07)) * (0.57 + 0.43 * grille * grain);
+    metal = 0.62;
+  } else if (kind == 4.0 || kind == 5.0) {
+    pigment = select(vec3f(0.029, 0.040, 0.054), vec3f(0.30, 0.33, 0.41), kind == 5.0) + 0.39 * colors[0];
+    metal = 0.76;
+    roughness = 0.33;
+  } else if (kind == 6.0) {
+    let blink = smoothstep(0.46, 0.91, 0.5 + 0.5 * sin(settings.view.z * 3.8 + block.seed * 6.28));
+    return mix(vec3f(0.86, 0.065, 0.064), colors[1] * 1.6, blink) * (0.72 + 0.36 * settings.trip.w);
+  }
+  let towardMast = broadcastBeacon(block) - p;
+  let lightDirection = normalize(towardMast);
+  let nearLight = select(0.0, 5.7 / (1.8 + dot(towardMast, towardMast)), block.mast && kind != 7.0);
+  let f0 = mineralF0(1.49, pigment, metal);
+  let sky = broadcastSky(reflect(ray, n), colors);
+  let rim = exp(-10.0 * abs(reflect(ray, n).y - 0.15));
+  let direct = microfacetLight(pigment, n, ray, dusk, vec3f(0.57, 0.68, 1.06), roughness, metal, f0)
+    + microfacetLight(pigment, n, ray, lightDirection, nearLight * (0.17 * amber + 0.60 * colors[1]), roughness, metal, f0);
+  return pigment * fabric * (0.22 + 0.20 * max(0.0, n.y)) + direct
+    + surfaceFresnel(f0, dot(-ray, n)) * (sky + 0.19 * rim * blue) * (1.0 - 0.59 * roughness) + emission;
+}
+
+@fragment
+fn rooftopBroadcastMain(@builtin(position) pixel: vec4f) -> @location(0) vec4f {
+  let z = settings.view.w;
+  let x = 0.63 * sin(0.105 * z);
+  let eye = vec3f(x, settings.composition.x + 0.47 * sin(0.095 * z), z);
+  let camera = aimFlightCamera(eye, vec2f(0.13 * cos(0.105 * z), settings.composition.y), 0.035 * sin(0.11 * z));
+  let uv = artCameraUV(screenCoordinates(pixel.xy));
+  let ray = normalize(camera.forward + settings.shape.w * (uv.x * camera.right + uv.y * camera.up));
+  let hit = broadcastTrace(eye, ray, settings.presentation.z);
+  let view = settings.display.x;
+  if (view == 3u) { return vec4f(vec3f(select(0.0, exp(-0.045 * hit.distance), hit.kind != 0.0)), 1.0); }
+  if (view == 4u) { return vec4f(mix(vec3f(0.07, 0.13, 0.30), vec3f(1.0, 0.36, 0.09), sqrt(min(1.0, hit.steps / 110.0))), 1.0); }
+  let colors = exhibitColors(0.19 * z + 0.49 * settings.view.z);
+  let air = broadcastSky(ray, colors);
+  var shade = air;
+  if (hit.kind != 0.0) {
+    let p = eye + hit.distance * ray;
+    var n = vec3f(0.0, 1.0, 0.0);
+    if (hit.kind != 7.0) {
+      let e = clamp(hit.distance * 0.00052, 0.004, 0.024);
+      let d = broadcastMap(p, hit.block).x;
+      let gradient = vec3f(broadcastMap(p + vec3f(e, 0.0, 0.0), hit.block).x,
+        broadcastMap(p + vec3f(0.0, e, 0.0), hit.block).x, broadcastMap(p + vec3f(0.0, 0.0, e), hit.block).x) - d;
+      n = normalize(gradient + vec3f(0.000001, 0.0, 0.0));
+    }
+    if (view == 1u) { return vec4f(0.50 + 0.50 * n, 1.0); }
+    let visibility = (1.0 - rangeFade(hit.distance)) * outdoorTransmission(eye.y, ray, hit.distance, 0.086);
+    if (view == 2u) { return vec4f(vec3f(visibility), 1.0); }
+    shade = mix(air, broadcastShade(p, ray, n, hit, colors), visibility);
+  } else if (view != 0u) { return vec4f(0.0, 0.0, 0.0, 1.0); }
+  return vec4f((shade + broadcastSignals(eye, ray, hit.distance, colors)) * (1.0 - 0.18 * smoothstep(0.55, 3.0, dot(uv, uv))), 1.0);
 }
 
 const VOLCANIC_SUN = vec3f(-0.489, 0.606, 0.628);
@@ -17844,6 +18146,7 @@ struct TowerHit {
   normal: vec3f,
   polished: vec3f,
   panel: vec3f,
+  rim: f32,
   seed: f32,
   lift: f32,
   kind: u32,
@@ -17863,15 +18166,7 @@ fn towerOverlap(a: vec2f, b: vec2f) -> vec2f {
 }
 
 const TOWER_HEX_AXES = array(vec2f(1.0, 0.0), vec2f(0.5, 0.8660254), vec2f(-0.5, 0.8660254));
-
-fn towerHexSlab(p: vec2f, ray: vec2f, halfWidth: f32) -> vec2f {
-  var interval = vec2f(-1e6, 1e6);
-  for (var side = 0u; side < 3u; side++) {
-    let axis = TOWER_HEX_AXES[side];
-    interval = towerOverlap(interval, towerSlab(dot(p, axis), dot(ray, axis), halfWidth));
-  }
-  return interval;
-}
+const TOWER_DIAGONAL_AXES = array(vec2f(0.8660254, -0.5), vec2f(0.0, 1.0), vec2f(0.8660254, 0.5));
 
 fn towerHexCenter(p: vec2f, pitch: f32) -> vec2f {
   let grid = vec2f(pitch, pitch * 1.7320508);
@@ -17882,16 +18177,152 @@ fn towerHexCenter(p: vec2f, pitch: f32) -> vec2f {
   return select(a, b, dot(db, db) < dot(da, da));
 }
 
-fn towerLift(center: vec2f, mode: u32, bank: f32, seed: f32) -> f32 {
+fn towerFloor(mode: u32) -> bool {
+  return mode == 2u || mode == 3u;
+}
+
+fn towerLift(center: vec2f, cell: vec2i, mode: u32, bank: f32, seed: f32) -> f32 {
   let t = settings.view.z;
   let warp = settings.presentation.w;
   let along = 0.65 * center.y - (1.66 + 0.36 * warp) * t;
   let across = (0.46 + 0.48 * warp) * center.x + bank * 0.71;
-  let wave = 0.50 + 0.50 * sin(along + across + 0.34 * sin(0.61 * t - center.y * 0.22));
-  let crossWave = 0.50 + 0.50 * cos(0.77 * along - 1.64 * across + 0.86 * t);
+  var wave: f32;
+  var crossWave: f32;
+  switch u32(settings.exhibit.w) {
+    case 1u: {
+      let radius = length(vec2f(center.x, repeatAxis(center.y - t * 0.55, 24.0)));
+      wave = 0.5 + 0.5 * cos((1.46 + 0.30 * warp) * radius - t * 2.8);
+      crossWave = 0.5 + 0.5 * cos(0.53 * radius - t * 0.66);
+    }
+    case 2u: {
+      let parity = f32((cell.x + cell.y) & 1);
+      wave = 0.5 + 0.5 * sin(0.36 * along + 0.48 * across - 1.8 * t + parity * PI);
+      crossWave = parity;
+    }
+    case 3u: {
+      let fader = 0.5 + 0.5 * sin(center.x * (1.03 + 0.32 * warp) + bank + 1.75 * t);
+      wave = pow(0.5 + 0.5 * sin(1.33 * along + fader * 2.9), 3.0);
+      crossWave = fader;
+    }
+    case 4u: {
+      let sweep = 1.30 * along - (0.80 + 0.40 * warp) * abs(center.x) + bank * 0.34;
+      wave = 0.5 + 0.5 * cos(sweep);
+      crossWave = 0.5 + 0.5 * sin(0.51 * sweep + bank * 1.70);
+    }
+    case 5u: {
+      wave = 0.5 + 0.5 * sin(along + 2.0 * across + 1.40 * sin(0.8 * center.y + 0.8 * t))
+        * cos(0.8 * along - 1.7 * across + bank * 0.64);
+      crossWave = 0.5 + 0.5 * sin(0.92 * center.y - 0.82 * center.x + 1.17 * t);
+    }
+    case 6u: {
+      let phase = 0.94 * along + bank * (2.0 * PI / 6.0) + 0.69 * across;
+      wave = 0.5 + 0.5 * cos(phase);
+      crossWave = 0.5 + 0.5 * cos(2.0 * phase - 0.8 * t);
+    }
+    case 7u: {
+      // Fast rise and slow release, with a second front on the way down.
+      let phase = fract(0.12 * center.y + 0.047 * center.x - 0.86 * t + 0.12 * bank);
+      wave = smoothstep(0.03, 0.18, phase) * (1.0 - smoothstep(0.25, 0.94, phase));
+      crossWave = smoothstep(0.39, 0.6, phase) * (1.0 - smoothstep(0.64, 0.97, phase));
+    }
+    case 8u: {
+      let q = vec2f(repeatAxis(center.x, 13.0), repeatAxis(center.y, 13.0));
+      let radius = length(q);
+      let phase = 3.0 * atan2(q.y, q.x + 0.00001) - (1.22 + 0.27 * warp) * radius + 2.04 * t;
+      let mask = 1.0 - smoothstep(4.8, 6.5, max(abs(q.x), abs(q.y)));
+      wave = 0.24 + 0.76 * mask * (0.5 + 0.5 * cos(phase));
+      crossWave = mask * (0.5 + 0.5 * sin(0.75 * radius - 1.3 * t));
+    }
+    case 9u: {
+      let z = repeatAxis(center.y, 28.0);
+      let left = length(vec2f(center.x + 4.6, z + 4.0));
+      let right = length(vec2f(center.x - 4.6, z - 4.0));
+      let a = sin(left * (1.29 + 0.21 * warp) - t * 2.45);
+      let b = sin(right * 1.29 - t * 2.45 + PI * 0.64);
+      let seam = 1.0 - smoothstep(11.0, 14.0, abs(z));
+      wave = 0.50 + 0.24 * (a + b) * seam;
+      crossWave = 0.50 + 0.50 * (a * b) * seam;
+    }
+    case 10u: {
+      let beat = sin(2.1 * t + 0.22 * center.y);
+      let acrossField = sin((0.92 + 0.26 * warp) * center.x + 0.27 * center.y);
+      let alongField = sin(0.92 * center.y - 0.22 * center.x + bank * 0.65);
+      wave = 0.5 + 0.5 * beat * acrossField * alongField;
+      crossWave = abs(acrossField * alongField);
+    }
+    case 11u: {
+      let sweep = 4.1 * sin(1.04 * t + 0.16 * center.y + bank * 0.71);
+      let x = repeatAxis(center.x - sweep, 13.0);
+      wave = exp(-0.76 * x * x);
+      crossWave = exp(-0.32 * (abs(x) - 2.3) * (abs(x) - 2.3));
+    }
+    case 12u: {
+      let dunes = 0.41 * center.y - 1.15 * t + 1.64 * sin(0.25 * center.x + 0.40 * t);
+      wave = 0.5 + 0.5 * sin(dunes + (1.1 + warp) * sin(0.49 * dunes + 0.44 * across));
+      crossWave = 0.5 + 0.5 * cos(0.45 * dunes + 0.22 * center.x);
+    }
+    case 13u: {
+      let phase = 0.73 * along + 0.36 * across + f32((cell.x % 3 + 3) % 3) * 1.8;
+      wave = smoothstep(-0.38, 0.58, sin(phase));
+      crossWave = smoothstep(0.3, 0.8, sin(2.0 * phase - 0.8));
+    }
+    case 14u: {
+      let q = vec2f(repeatAxis(center.x, 10.0), repeatAxis(center.y, 10.0));
+      let arms = 4.0 * atan2(q.y, q.x + 0.00001) - 0.82 * length(q) + 2.4 * t;
+      let envelope = 1.0 - smoothstep(3.2, 5.0, max(abs(q.x), abs(q.y)));
+      wave = smoothstep(-0.35, 0.40, cos(arms)) * envelope;
+      crossWave = smoothstep(0.1, 0.8, cos(arms - 1.2)) * envelope;
+    }
+    case 15u: {
+      let wavefront = 0.58 * center.y - 0.97 * t + 0.69 * sin(0.42 * center.x + 0.72 * t);
+      let split = 0.6 + 0.36 * sin(center.x * 0.69);
+      wave = smoothstep(0.12, 0.82, cos(wavefront + split));
+      crossWave = smoothstep(0.05, 0.80, cos(wavefront - split));
+    }
+    case 16u: {
+      let balance = smoothstep(-2.2, 2.2, center.x);
+      let left = 0.5 + 0.5 * sin(0.81 * center.y - 2.4 * t + center.x * 0.88);
+      let right = 0.5 + 0.5 * sin(0.81 * center.y + 2.4 * t - center.x * 0.88);
+      wave = mix(left * left, right * right, balance);
+      crossWave = 0.55 * left * right + 0.28 * (1.0 - abs(2.0 * balance - 1.0));
+    }
+    case 17u: {
+      let rings = abs(repeatAxis(center.x, 14.0)) + 0.78 * abs(repeatAxis(center.y, 18.0));
+      let level = (0.5 + 0.5 * cos(rings * (0.84 + 0.3 * warp) - 1.3 * t)) * 2.98;
+      wave = (floor(level) + smoothstep(0.35, 0.65, fract(level))) / 3.0;
+      crossWave = 1.0 - abs(2.0 * fract(level) - 1.0);
+    }
+    case 18u: {
+      let a = abs(repeatAxis(center.x + 0.54 * center.y, 13.0));
+      let b = abs(repeatAxis(center.x - 0.54 * center.y, 13.0));
+      let phase = (a + b) * (0.88 + 0.17 * warp) - 2.05 * t;
+      wave = 0.5 + 0.5 * cos(phase);
+      crossWave = 0.5 + 0.5 * sin(1.48 * phase + a * 0.56);
+    }
+    case 19u: {
+      let count = select(4.0, 6.0, mode == 1u);
+      let span = select(4.57, 4.81 * 0.5773503, mode == 1u);
+      let angle = (2.0 * PI * bank - PI * center.x / span) / count;
+      let phase = angle + 0.17 * center.y - 1.85 * t;
+      wave = smoothstep(-0.18, 0.75, cos(phase));
+      crossWave = 0.5 + 0.5 * cos(3.0 * phase - 0.89);
+    }
+    case 20u: {
+      let grid = floor(center / 9.0 + 0.5);
+      let q = center - grid * 9.0;
+      let pulse = 0.5 + 0.5 * sin(2.25 * t + dot(grid, vec2f(0.97, 2.13)));
+      let radius = length(q);
+      wave = pulse * (1.0 - smoothstep(0.38 + 1.4 * pulse, 4.5, radius));
+      crossWave = 0.65 * (1.0 - smoothstep(0.0, 2.0, abs(radius - 2.9 * pulse)));
+    }
+    default: {
+      wave = 0.50 + 0.50 * sin(along + across + 0.34 * sin(0.61 * t - center.y * 0.22));
+      crossWave = 0.50 + 0.50 * cos(0.77 * along - 1.64 * across + 0.86 * t);
+    }
+  }
   let beat = settings.trip.w * (0.40 + 0.60 * wave);
   let depth = settings.geometry.z;
-  if (mode >= 2u) {
+  if (towerFloor(mode)) {
     let crest = 0.74 * wave * wave + 0.26 * crossWave;
     return clamp(0.12 + (0.46 + 1.18 * depth) * crest + 1.28 * beat + 0.11 * seed, 0.10, 2.56);
   }
@@ -17904,99 +18335,186 @@ fn towerLayer(origin: vec3f, direction: vec3f, outward: vec2f, span: f32, base: 
   let tangent = vec2f(outward.y, -outward.x);
   let eye = vec3f(dot(origin.xy, tangent), dot(origin.xy, outward), origin.z);
   let ray = vec3f(dot(direction.xy, tangent), dot(direction.xy, outward), direction.z);
-  let floorScene = mode >= 2u;
+  let floorScene = towerFloor(mode);
   let hexFloor = mode == 3u;
   let inner = base - select(3.18, 3.64, floorScene);
   let height = 0.5 * (base - inner);
-  let shell = towerOverlap(towerSlab(eye.y - inner - height, ray.y, height), towerSlab(eye.x, ray.x, span));
+  let depthSlab = towerSlab(eye.y - inner - height, ray.y, height);
+  // Open banks are unbounded along both tangent axes, including when they roll.
+  var shell = depthSlab;
+  if (span > 0.0) { shell = towerOverlap(depthSlab, towerSlab(eye.x, ray.x, span)); }
   let end = min(limit, shell.y);
   var cursor = max(0.004, shell.x);
-  var hit = TowerHit(limit, vec3f(0.0), vec3f(0.0), vec3f(0.0), 0.0, 0.0, 0u, 0u);
+  var hit = TowerHit(limit, vec3f(0.0), vec3f(0.0), vec3f(0.0), 0.0, 0.0, 0.0, 0u, 0u);
   if (cursor >= end) { return hit; }
   if (ray.y > 0.000001) {
     let backing = (base - eye.y) / ray.y;
     let p = eye + ray * backing;
-    if (backing <= end + 0.0001 && backing < limit && abs(p.x) <= span + 0.0001) {
+    if (backing <= end + 0.0001 && backing < limit && (span <= 0.0 || abs(p.x) <= span + 0.0001)) {
       let normal = vec3f(-outward, 0.0);
-      hit = TowerHit(backing, normal, normal, p, 0.5, 0.0, 1u, 0u);
+      hit = TowerHit(backing, normal, normal, p, 0.0, 0.5, 0.0, 1u, 0u);
     }
   }
+  // All columns share the full cell footprint. Only their exposed height changes.
+  let shape = u32(settings.exhibit.y);
+  let pattern = u32(settings.exhibit.w);
+  let hexagonal = hexFloor || shape == 3u;
+  let triangular = shape == 1u;
+  let diagonal = triangular || shape == 2u;
+  let octagonal = shape == 7u;
+  let pinwheel = shape == 8u;
+  let extraEdge = hexagonal || triangular || octagonal || pinwheel;
   let pitch = select(select(vec2f(0.98, 1.13), vec2f(1.04, 1.28), mode == 1u), vec2f(1.19), floorScene);
+  var spacing = pitch;
+  switch shape {
+    case 4u: { spacing = vec2f(0.63, 1.82); }
+    case 5u: { spacing = vec2f(1.90, 0.92); }
+    case 6u: { spacing = vec2f(2.12); }
+    case 7u: { spacing = vec2f(1.75); }
+    case 8u: { spacing = vec2f(1.34); }
+    default: {}
+  }
+  spacing *= settings.exhibit.z;
+  let altitude = 0.8660254 * spacing.x;
+  let axisU = select(vec2f(1.0, 0.0), TOWER_DIAGONAL_AXES[0], diagonal);
+  let axisV = select(select(vec2f(0.0, 1.0), TOWER_HEX_AXES[1], hexagonal), TOWER_DIAGONAL_AXES[1], diagonal);
+  let hexAxis = select(TOWER_HEX_AXES[2], TOWER_DIAGONAL_AXES[2], triangular);
+  let rising = vec2f(0.70710678, 0.70710678);
+  let falling = vec2f(-0.70710678, 0.70710678);
+  let axisWorld = mat2x3f(vec3f(tangent, 0.0), vec3f(0.0, 0.0, 1.0));
+  let primaryPlanes = vec2f(dot(ray.xz, axisU), dot(ray.xz, axisV));
+  let fourthPlane = dot(ray.xz, falling);
   let zShift = select(0.14 * f32(bank % 2u), 0.0, floorScene);
   let projectedEye = eye.xz - vec2f(0.0, zShift);
-  let stepSign = select(vec2f(-1.0), vec2f(1.0), ray.xz >= vec2f(0.0));
-  let inverse = stepSign / max(abs(ray.xz), vec2f(0.000001));
-  for (var stepIndex = 0u; stepIndex < 166u; stepIndex++) {
+  let stepLimit = select(166u, 236u, shape >= 5u);
+  for (var stepIndex = 0u; stepIndex < stepLimit; stepIndex++) {
     if (cursor >= end || cursor >= hit.distance) { break; }
     hit.steps += 1u;
     let probe = projectedEye + ray.xz * (cursor + 0.0003);
-    var center = (floor(probe / pitch + 0.5)) * pitch;
-    var cellEnd: f32;
-    if (hexFloor) {
-      center = towerHexCenter(probe, pitch.x);
-      cellEnd = towerHexSlab(projectedEye - center, ray.xz, 0.5 * pitch.x).y;
-    } else {
-      let boundary = center + 0.5 * pitch * stepSign;
-      let edges = select(vec2f(1e6), (boundary - projectedEye) * inverse, abs(ray.xz) >= vec2f(0.000001));
-      cellEnd = min(edges.x, edges.y);
-    }
-    let seed = latticeValue(vec3i(vec2i(floor(center * 2.0 + 0.5)), i32(bank) + 144));
-    let width = min(0.5 * pitch.x * select(0.76 + 0.14 * seed, 0.80, floorScene), span - abs(center.x));
-    if (width > 0.058) {
-      let lift = towerLift(center, mode, f32(bank), seed);
-      let face = base - lift - select(0.0, 2.0 * width, floorScene);
-      let back = select(base + 0.001, face + 2.0 * width, floorScene);
-      let axial = select(0.5 * pitch.y * (0.73 + 0.22 * seed), width, floorScene);
-      let p = eye - vec3f(center.x, 0.5 * (face + back), center.y + zShift);
-      let mid = towerSlab(p.y, ray.y, 0.5 * (back - face));
-      var interval: vec2f;
-      if (hexFloor) {
-        interval = towerOverlap(mid, towerHexSlab(p.xz, ray.xz, width));
-      } else {
-        interval = towerOverlap(mid, towerOverlap(towerSlab(p.x, ray.x, width), towerSlab(p.z, ray.z, axial)));
+    var gridCell = floor(probe / spacing + 0.5);
+    var center = gridCell * spacing;
+    var widths = vec3f(0.5 * spacing, 0.5 * spacing.x);
+    var diagonalShift = 0.0;
+    var sampleCenter = center;
+    var upper = false;
+    var smallSquare = false;
+    var axisW = hexAxis;
+    if (diagonal) {
+      let lattice = vec2f(probe.x - probe.y * 0.57735027, probe.y * 1.15470054) / spacing.x;
+      gridCell = floor(lattice + 0.5);
+      center = spacing.x * vec2f(gridCell.x + 0.5 * gridCell.y, 0.8660254 * gridCell.y);
+      widths = vec3f(0.5 * altitude);
+      upper = dot(probe - center, axisW) >= 0.0;
+      diagonalShift = select(-widths.z, widths.z, upper);
+      sampleCenter = center + select(vec2f(0.0), spacing.x * vec2f(0.25, 0.14433757) * sign(diagonalShift), triangular);
+    } else if (hexagonal) {
+      center = towerHexCenter(probe, spacing.x);
+      gridCell = round(vec2f(center.x / spacing.x * 2.0, center.y / (0.8660254 * spacing.x)));
+      widths = vec3f(0.5 * spacing.x);
+      sampleCenter = center;
+    } else if (shape == 5u) {
+      let stagger = 0.5 * f32(i32(gridCell.y) & 1);
+      gridCell.x = floor(probe.x / spacing.x + 0.5 - stagger);
+      center.x = spacing.x * (gridCell.x + stagger);
+      sampleCenter = center;
+    } else if (shape == 6u) {
+      // Three slats per square, with alternating directions across the weave.
+      let across = ((i32(gridCell.x) + i32(gridCell.y)) & 1) == 0;
+      let splitAxis = select(vec2f(1.0, 0.0), vec2f(0.0, 1.0), across);
+      let subcell = round(3.0 * dot(probe - center, splitAxis) / spacing.x);
+      widths = vec3f(widths.xy * (vec2f(1.0) - (2.0 / 3.0) * splitAxis), widths.z);
+      center += (spacing.x / 3.0) * subcell * splitAxis;
+      sampleCenter = center;
+      gridCell = 3.0 * gridCell + subcell * splitAxis;
+    } else if (octagonal) {
+      // The squares centered at grid corners exactly fill the clipped octagons.
+      let corner = probe - center;
+      axisW = rising;
+      smallSquare = abs(corner.x) + abs(corner.y) > 0.70710678 * spacing.x;
+      if (smallSquare) {
+        center += 0.5 * spacing * sign(corner);
+        widths = vec3f(vec2f(1e4), 0.20710678 * spacing.x);
       }
-      let distance = interval.x;
-      if (distance >= cursor - 0.0003 && distance <= interval.y && distance <= cellEnd + 0.0003 && distance < min(end, hit.distance)) {
-        let point = p + ray * distance;
-        let h = 0.5 * (back - face);
-        let panel = point / vec3f(width, h, axial);
-        var n = largestAxis(abs(point) - vec3f(width, h, axial)) * sign(point);
-        var edgeNormal = sign(panel) * smoothstep(vec3f(0.88), vec3f(1.0), abs(panel));
-        if (hexFloor) {
-          var edge = abs(point.y) - h;
-          n = vec3f(0.0, sign(point.y), 0.0);
-          edgeNormal = vec3f(0.0, edgeNormal.y, 0.0);
-          for (var side = 0u; side < 3u; side++) {
-            let axis = TOWER_HEX_AXES[side];
-            let alignment = dot(point.xz, axis);
-            let plane = vec3f(axis.x, 0.0, axis.y) * sign(alignment);
-            edgeNormal += plane * smoothstep(0.87, 1.0, abs(alignment) / width);
-            if (abs(alignment) - width > edge) {
-              edge = abs(alignment) - width;
-              n = plane;
-            }
-          }
-        }
-        let eased = normalize(n + 1.06 * edgeNormal);
-        let normal = vec3f(tangent * n.x + outward * n.y, n.z);
-        let polished = vec3f(tangent * eased.x + outward * eased.y, eased.z);
-        return TowerHit(distance, normal, polished, panel, seed, lift, 2u, hit.steps);
-      }
+      gridCell = round(2.0 * center / spacing);
+      sampleCenter = center;
+    } else if (pinwheel) {
+      let alternate = ((i32(gridCell.x) + i32(gridCell.y)) & 1) != 0;
+      axisW = select(rising, falling, alternate);
+      upper = dot(probe - center, axisW) >= 0.0;
+      widths.z = 0.35355339 * spacing.x;
+      diagonalShift = select(-widths.z, widths.z, upper);
+      sampleCenter = center + axisW * (0.6666667 * diagonalShift);
     }
-    cursor = max(cursor + 0.0003, cellEnd);
+    let offset = projectedEye - center;
+    let planes = vec3f(primaryPlanes, dot(ray.xz, axisW));
+    let projected = vec3f(dot(offset, axisU), dot(offset, axisV), dot(offset, axisW) - diagonalShift);
+    var tile = towerOverlap(towerSlab(projected.x, planes.x, widths.x), towerSlab(projected.y, planes.y, widths.y));
+    if (extraEdge) { tile = towerOverlap(tile, towerSlab(projected.z, planes.z, widths.z)); }
+    let fourthProjection = dot(offset, falling);
+    if (octagonal) { tile = towerOverlap(tile, towerSlab(fourthProjection, fourthPlane, widths.z)); }
+    let index = vec2i(gridCell);
+    var seed = latticeValue(vec3i(index, i32(bank) * 2 + 144 + i32((triangular || pinwheel) && upper)));
+    if (pattern == 2u) { seed = 0.34 * seed + 0.66 * f32((index.x + index.y) & 1); }
+    if (octagonal) { seed = 0.68 * seed + select(0.0, 0.32, smallSquare); }
+    let lift = towerLift(sampleCenter, index, mode, f32(bank), seed);
+    let face = base - lift - select(0.0, 0.90, floorScene);
+    let height = 0.5 * (base - face);
+    let y = eye.y - (face + height);
+    let vertical = towerSlab(y, ray.y, height);
+    let interval = towerOverlap(tile, vertical);
+    let distance = max(shell.x, interval.x);
+    if (distance >= cursor - 0.00035 && distance <= interval.y && distance < min(end, hit.distance)) {
+      let point = projected + planes * distance;
+      let panelY = (y + ray.y * distance) / height;
+      let edge = vec3f(widths.xy - abs(point.xy), select(1e6, widths.z - abs(point.z), extraEdge));
+      let sideNormals = mat3x3f(axisWorld * axisU * sign(point.x), axisWorld * axisV * sign(point.y), axisWorld * axisW * sign(point.z));
+      let cap = vertical.x >= tile.x;
+      var normal = vec3f(outward, 0.0) * sign(panelY);
+      if (!cap) {
+        normal = sideNormals[select(select(1u, 2u, edge.z < edge.y), 0u, edge.x <= min(edge.y, edge.z))];
+      }
+      if (shell.x > interval.x) { normal = vec3f(tangent * sign(eye.x + ray.x * distance), 0.0); }
+      let rimWidth = select(min(widths.x, widths.y), widths.z, smallSquare);
+      let bevelWidth = rimWidth * 0.13;
+      var sideBevel = sideNormals * (vec3f(1.0) - smoothstep(vec3f(0.0), vec3f(bevelWidth), edge));
+      var edgeDistance = min(edge.x, min(edge.y, edge.z));
+      var capUV = point.xy / widths.xy;
+      if (octagonal) {
+        let fourthPoint = fourthProjection + fourthPlane * distance;
+        let fourthEdge = widths.z - abs(fourthPoint);
+        let fourthNormal = (axisWorld * falling) * sign(fourthPoint);
+        if (!cap && fourthEdge < edgeDistance && shell.x <= interval.x) { normal = fourthNormal; }
+        sideBevel += fourthNormal * (1.0 - smoothstep(0.0, bevelWidth, fourthEdge));
+        edgeDistance = min(edgeDistance, fourthEdge);
+        if (smallSquare) { capUV = vec2f(point.z, fourthPoint) / widths.z; }
+      }
+      let capBevel = vec3f(outward, 0.0) * sign(panelY) * smoothstep(0.93, 1.0, abs(panelY));
+      let polished = normalize(normal + 0.47 * (sideBevel + capBevel));
+      let rim = 1.0 - edgeDistance / rimWidth;
+      let panel = vec3f(capUV.x, panelY, capUV.y);
+      return TowerHit(distance, normal, polished, panel, rim, seed, lift, 2u, hit.steps);
+    }
+    cursor = max(cursor + 0.0003, tile.y);
   }
   return hit;
 }
 
 fn towerTrace(eye: vec3f, ray: vec3f, range: f32, mode: u32) -> TowerHit {
-  if (mode >= 2u) { return towerLayer(eye, ray, vec2f(0.0, -1.0), 1024.0, 4.25, mode, 0u, range); }
+  if (towerFloor(mode)) { return towerLayer(eye, ray, vec2f(0.0, -1.0), 0.0, 4.25, mode, 0u, range); }
   let hex = mode == 1u;
-  let count = select(4u, 6u, hex);
-  let base = select(4.57, 4.81, hex);
-  let span = base * select(1.0, 0.5773503, hex);
-  var hit = TowerHit(range, vec3f(0.0), vec3f(0.0), vec3f(0.0), 0.0, 0.0, 0u, 0u);
+  let triangle = mode == 7u;
+  let open = mode >= 4u && !triangle;
+  let count = select(select(select(4u, 6u, hex), 2u, open), 3u, triangle);
+  let base = select(select(4.57, 4.81, hex), 4.05, open || triangle);
+  let span = select(select(base * select(1.0, 0.5773503, hex), 0.0, open), base * 1.7320508, triangle);
+  let t = settings.view.z;
+  let warp = settings.presentation.w;
+  let sideTilt = PI * 0.5 + 0.27 * sin(0.52 * t) * (1.0 + 0.34 * warp);
+  let roll = PI * 0.24 + t * 0.27 + 0.24 * sin(0.46 * t) * (1.0 + 0.3 * warp);
+  let orientation = select(select(0.0, sideTilt, mode == 5u), roll, mode == 6u);
+  var hit = TowerHit(range, vec3f(0.0), vec3f(0.0), vec3f(0.0), 0.0, 0.0, 0.0, 0u, 0u);
   for (var bank = 0u; bank < count; bank++) {
-    let angle = 2.0 * PI * f32(bank) / f32(count) - 0.5 * PI;
+    let angle = 2.0 * PI * f32(bank) / f32(count) - 0.5 * PI + orientation;
     let outward = vec2f(cos(angle), sin(angle));
     let candidate = towerLayer(eye, ray, outward, span, base, mode, bank, hit.distance);
     let steps = hit.steps + candidate.steps;
@@ -18007,12 +18525,20 @@ fn towerTrace(eye: vec3f, ray: vec3f, range: f32, mode: u32) -> TowerHit {
 }
 
 fn towerAir(ray: vec3f, mode: u32, colors: mat2x3f) -> vec3f {
-  if (mode < 2u) { return vec3f(0.005, 0.009, 0.017) + 0.054 * colors[0] + 0.017 * colors[1]; }
+  if (mode < 2u || mode == 7u) { return vec3f(0.005, 0.009, 0.017) + 0.054 * colors[0] + 0.017 * colors[1]; }
   let horizon = exp(-8.0 * abs(ray.y + 0.018));
   let height = smoothstep(0.0, 0.56, ray.y);
   let zenith = vec3f(0.008, 0.013, 0.041) + 0.19 * colors[0];
   let air = vec3f(0.025, 0.046, 0.125) + colors[0] * 0.76 + 0.20 * colors[1];
   let clear = mix(air * 0.26, zenith, height) + horizon * 0.44 * air;
+  if (mode >= 4u) {
+    let angle = vec2f(atan2(ray.x, ray.z + 0.00001), asin(clamp(ray.y, -1.0, 1.0))) * 62.0;
+    let seed = latticeValue(vec3i(vec2i(floor(angle)), 331));
+    let offset = fract(angle) - vec2f(0.27 + 0.52 * seed, 0.68 - 0.34 * seed);
+    let pixel = clamp(124.0 / settings.view.y, 0.18, 0.43);
+    let stars = (1.0 - smoothstep(0.065, pixel, length(offset))) * smoothstep(0.958, 0.998, seed);
+    return mix(zenith * 0.24, 0.40 * clear + stars * vec3f(0.30, 0.39, 0.63) * (1.0 - 0.68 * horizon), settings.geometry.w);
+  }
   return mix(zenith * 0.36, clear, settings.geometry.w);
 }
 
@@ -18023,10 +18549,32 @@ struct TowerFinish {
   metal: f32,
 }
 
+fn towerColors(phase: f32) -> mat2x3f {
+  switch u32(settings.camera.x) {
+    case 39u: { return mat2x3f(vec3f(0.16, 0.29, 0.43), vec3f(0.56, 1.08, 1.34)); }
+    case 40u: { return mat2x3f(vec3f(0.37, 0.018, 0.055), vec3f(1.44, 0.22, 0.19)); }
+    case 41u: { return mat2x3f(vec3f(0.028, 0.29, 0.25), vec3f(1.38, 0.55, 0.20)); }
+    case 42u: { return mat2x3f(vec3f(0.28, 0.055, 0.42), vec3f(0.73, 1.26, 0.19)); }
+    case 43u: { return mat2x3f(vec3f(0.026, 0.021, 0.015), vec3f(1.39, 0.93, 0.29)); }
+    case 44u: { return mat2x3f(vec3f(0.36, 0.38, 0.77), vec3f(1.34, 0.64, 0.44)); }
+    case 45u: { return mat2x3f(vec3f(0.016, 0.094, 0.59), vec3f(1.27, 1.25, 0.076)); }
+    case 46u: {
+      let drift = 0.5 + 0.5 * sin(phase * 1.25);
+      return mat2x3f(mix(vec3f(0.038, 0.38, 0.32), vec3f(0.28, 0.06, 0.67), drift),
+        mix(vec3f(0.21, 1.29, 0.90), vec3f(1.05, 0.40, 1.24), drift));
+    }
+    case 47u: {
+      return mat2x3f(0.09 + spectral(phase * 0.25) * 0.42, 0.22 + spectral(phase * 0.25 + 0.42) * 1.25);
+    }
+    default: { return exhibitColors(phase); }
+  }
+}
+
 fn towerFinish(geometry: TowerHit, p: vec3f, mode: u32, colors: mat2x3f, footing: f32) -> TowerFinish {
   let h = geometry.panel;
+  let pattern = u32(settings.exhibit.w);
   let kick = settings.trip.w;
-  let floorScene = mode >= 2u;
+  let floorScene = towerFloor(mode);
   let colorshift = spectral(0.26 * geometry.seed + 0.032 * p.z - 0.07 * settings.view.z + 0.24 * kick);
   let signal = mix(colors[1], (0.28 + colors[1]) * colorshift, select(0.37, 0.22, floorScene));
   if (geometry.kind == 1u) {
@@ -18034,25 +18582,80 @@ fn towerFinish(geometry: TowerHit, p: vec3f, mode: u32, colors: mat2x3f, footing
     let base = mix(vec3f(0.008, 0.012, 0.025), 0.15 * colors[0] + 0.006, joint * 0.72);
     return TowerFinish(base, vec3f(0.0), 0.51, 0.13);
   }
-  let cap = abs(h.y) > 0.996;
-  let hexRim = max(abs(h.x), max(abs(dot(h.xz, TOWER_HEX_AXES[1])), abs(dot(h.xz, TOWER_HEX_AXES[2]))));
-  let across = select(max(abs(h.x), abs(h.z)), hexRim, mode == 3u);
-  let inset = (1.0 - smoothstep(0.76, 0.80 + footing, across)) * select(0.0, 1.0, cap);
-  let rim = smoothstep(0.80, 0.83 + footing, across) * (1.0 - smoothstep(0.88, 0.91 + footing, across));
-  let collar = 1.0 - smoothstep(0.015, 0.042 + footing, abs(h.y + 0.82));
+  let cap = h.y < -0.996;
+  let across = geometry.rim;
+  let edgeFootprint = min(footing * 1.7, 0.16);
+  let inset = (1.0 - smoothstep(0.79, 0.83 + edgeFootprint, across)) * select(0.0, 1.0, cap);
+  let rim = smoothstep(0.79 - edgeFootprint, 0.84, across) * (1.0 - smoothstep(0.89, 0.94 + edgeFootprint, across));
+  let collar = (1.0 - smoothstep(0.011, 0.035 + edgeFootprint, abs(h.y + 0.80))) * (1.0 - 2.0 * edgeFootprint);
   let polish = smoothstep(0.16, 0.80, geometry.seed);
   let gunmetal = mix(vec3f(0.056, 0.081, 0.118), vec3f(0.17, 0.22, 0.28), polish);
-  let glaze = select(vec3f(0.16, 0.12, 0.18), vec3f(0.34, 0.40, 0.43), mode == 2u);
-  let body = select(gunmetal + 0.65 * colors[0], glaze * (0.88 + 0.12 * polish) + 0.75 * colors[0], floorScene);
-  let face = mix(body, 0.81 * body + 0.09 * signal, inset);
+  let glaze = select(vec3f(0.16, 0.12, 0.18), vec3f(0.27, 0.32, 0.35), mode == 2u);
+  var body = select(gunmetal + 0.65 * colors[0], glaze * (0.88 + 0.12 * polish) + 0.75 * colors[0], floorScene);
+  var inlay = 0.0;
+  var edgeLight = 1.0;
+  var roughnessBias = 0.0;
+  var metal = select(select(0.78, 0.66, mode == 1u), select(0.49, 0.25, mode == 2u), floorScene);
+  switch pattern {
+    case 1u: {
+      body = 0.070 + 0.58 * colors[0] + 0.035 * geometry.seed * colors[1];
+      metal = 0.51;
+    }
+    case 2u: {
+      body = mix(0.073 + 0.62 * colors[0], 0.083 + 0.19 * colors[1], smoothstep(0.34, 0.66, geometry.seed));
+      metal = 0.33 + 0.22 * polish;
+    }
+    case 3u: {
+      let ticks = abs(repeatAxis(h.z, 0.33));
+      inlay = inset * (1.0 - smoothstep(0.019, 0.032 + edgeFootprint, ticks)) * smoothstep(0.24, 0.68, abs(h.x));
+      metal = 0.83;
+    }
+    case 5u: {
+      body *= 0.70 + 0.34 * geometry.seed;
+      inlay = inset * (1.0 - smoothstep(0.030, 0.075 + edgeFootprint, abs(h.x))) * smoothstep(0.1, 0.6, abs(h.z));
+      metal = 0.64;
+    }
+    case 7u, 13u, 19u: {
+      let hatch = abs(repeatAxis(h.x, 0.39));
+      inlay = inset * (1.0 - smoothstep(0.022, 0.049 + edgeFootprint, hatch)) * smoothstep(0.31, 0.75, abs(h.z));
+      body *= 0.62 + 0.35 * polish;
+      metal = 0.79;
+      edgeLight = 0.78;
+    }
+    case 8u, 14u, 20u: {
+      let radius = length(h.xz);
+      let lens = inset * (1.0 - smoothstep(0.14, 0.52 + edgeFootprint, radius));
+      body = mix(0.054 + 0.58 * colors[0], 0.053 + 0.28 * colors[1], 0.20 * polish + 0.58 * lens);
+      inlay = lens * (0.27 + 0.73 * smoothstep(0.18, 2.3, geometry.lift));
+      metal = 0.45;
+      roughnessBias = -0.039;
+      edgeLight = 0.56;
+    }
+    case 9u, 11u, 16u: {
+      let rail = abs(abs(h.x) - 0.38);
+      inlay = inset * (1.0 - smoothstep(0.018, 0.047 + edgeFootprint, rail));
+      body *= 0.45 + 0.29 * polish;
+      metal = 0.72;
+      edgeLight = 0.65;
+    }
+    case 10u, 12u, 15u, 17u, 18u: {
+      body = 0.073 + 0.63 * colors[0] * (0.67 + 0.39 * polish)
+        + 0.13 * colors[1] * smoothstep(0.52, 1.64, geometry.lift);
+      metal = 0.32 + 0.24 * polish;
+      roughnessBias = 0.058;
+      edgeLight = 0.44;
+    }
+    default: {}
+  }
+  let seam = select(0.0, smoothstep(0.964 - 0.25 * edgeFootprint, 1.0, across), cap);
+  let face = mix(body, 0.81 * body + 0.09 * signal, inset) * (1.0 - 0.26 * seam);
   let fine = filteredDetail(footing, 7.8) * min(1.25, f32(settings.display.z) * 0.01);
   let polishGrain = 0.983 + 0.034 * fine * cos(44.0 * p.z + 3.4 * sin(9.0 * p.x)) * (1.0 - inset);
   let recess = select(mix(0.87, 0.53, smoothstep(-0.94, 0.97, h.y)), 1.0, cap);
-  let roughness = select(0.252, 0.238, floorScene) - 0.059 * inset + 0.026 * (1.0 - polish);
-  let metal = select(select(0.78, 0.66, mode == 1u), select(0.49, 0.25, mode == 2u), floorScene);
+  let roughness = select(0.252, 0.238, floorScene) - 0.059 * inset + 0.026 * (1.0 - polish) + roughnessBias;
   let rhythm = (0.27 + 0.73 * smoothstep(0.39, 2.21, geometry.lift)) * (0.58 + 0.42 * geometry.seed);
   let sideLight = collar * (0.21 + 0.35 * polish);
-  let topLight = rim * (0.38 + 0.50 * polish);
+  let topLight = edgeLight * rim * (0.38 + 0.50 * polish) + 0.68 * inlay;
   let diodes = select(sideLight * select(0.84, 0.47, floorScene), topLight, cap);
   let emissive = signal * diodes * (0.18 + rhythm * (1.43 + 1.20 * kick)) * settings.accents.w;
   return TowerFinish(face * polishGrain * recess, emissive, roughness, metal);
@@ -18098,10 +18701,10 @@ fn towerShade(geometry: TowerHit, p: vec3f, ray: vec3f, mode: u32, colors: mat2x
 @fragment
 fn towerMain(@builtin(position) pixel: vec4f) -> @location(0) vec4f {
   let mode = u32(settings.exhibit.x);
-  let floorScene = mode >= 2u;
+  let floorScene = towerFloor(mode);
   let t = settings.view.z;
   let z = settings.view.w;
-  let lens = settings.shape.w;
+  let lens = settings.shape.w * select(1.0, 1.14, mode >= 4u && mode <= 6u);
   let eye = vec3f(0.31 * sin(0.22 * z + 0.34), settings.composition.x + 0.21 * sin(0.13 * z), z);
   let bank = select(select(0.13, 0.40, mode == 1u) * sin(0.22 * t + z * 0.044), 0.034 * sin(0.36 * t), floorScene);
   let camera = aimFlightCamera(eye, vec2f(0.056 * cos(0.22 * z), settings.composition.y), bank);
@@ -18117,7 +18720,7 @@ fn towerMain(@builtin(position) pixel: vec4f) -> @location(0) vec4f {
     let steps = sqrt(min(f32(hit.steps) / 166.0, 1.0));
     return vec4f(mix(vec3f(0.07, 0.13, 0.30), vec3f(1.0, 0.36, 0.09), steps), 1.0);
   }
-  let colors = exhibitColors(0.33 * t + 0.026 * z);
+  let colors = towerColors(0.33 * t + 0.026 * z);
   let atmosphere = towerAir(ray, mode, colors);
   if (hit.kind == 0u) { return vec4f(atmosphere, 1.0); }
   let point = eye + ray * hit.distance;
@@ -19202,6 +19805,7 @@ fn edgeResolveMain(@builtin(position) pixel: vec4f) -> @location(0) vec4f {
     const hedgeMaze = 157;
     const porousMetropolis = 146;
     const volcanicPlume = 136;
+    const rooftopBroadcast = 33;
     const icebergAlleys = 60;
     const windCarvedYardangs = 62;
     const pocketPlanetPlaza = 87;
@@ -19517,17 +20121,104 @@ fn edgeResolveMain(@builtin(position) pixel: vec4f) -> @location(0) vec4f {
       ],
       nightshift: [
         ['Pulse Stack Tunnel', [0, 0, 1, 0], [4, '173956', '32dbf8', 1.13], [1, 1, 0.77, 0.05, -0.01, 0, 83, 0],
-          'Four banks of steel towers surge toward the flight path in rolling waves. Music pushes the towers farther in on the beat.', profile.towers,
+          'Four continuous banks of polished steel blocks surge toward the flight path. The beat drives the wave crests inward.', profile.towers,
           { startZ: -1.8, yaw: 0.04, relief: 0.92, reliefLabel: 'Tower travel', bloom: 38, haze: 45, exposure: 1.12 }],
         ['Hex Pulse Tunnel', [1, 0, 1, 0], [4, '382755', 'ff7495', 1.19], [1, 1, 0.75, 0.02, 0.02, 0, 83, 0],
-          'Six banks of rectangular towers pulse around a hexagonal shaft, with pink and amber light running along their tips.', profile.towers,
+          'Six walls of tightly packed rectangular towers pulse around a hexagonal shaft, with pink light running along the caps.', profile.towers,
           { startZ: -2.5, yaw: 0.044, relief: 0.92, reliefLabel: 'Tower travel', bloom: 32, haze: 46, exposure: 1.12 }],
         ['Infinite Cube Floor', [2, 0, 1, 0], [5, '265e76', '85e8f3', 0.80], [1, 1, 0.82, 0.68, -0.27, 0, 100, 0],
-          'An endless field of floating cubes rises and falls in waves. The beat lifts the crests as you skim toward the horizon.', profile.towers,
+          'An endless floor of interlocking cube columns heaves in rolling waves. The beat lifts the crests as you skim toward the horizon.', profile.towers,
           { startZ: 0, yaw: 0.23, sky: true, relief: 0.94, reliefLabel: 'Cube travel', bloom: 26, haze: 45, exposure: 1.08 }],
         ['Infinite Hex Floor', [3, 0, 1, 0], [5, '614274', 'ffab62', 0.91], [1, 1, 0.82, 0.71, -0.27, 0, 100, 0],
-          'Rows of hexagonal tiles ripple across a violet horizon, rising with the music to reveal glowing copper edges.', profile.towers,
+          'A continuous honeycomb ripples toward a violet horizon, rising with the music to reveal glowing copper seams.', profile.towers,
           { startZ: 0.6, yaw: 0.21, sky: true, relief: 0.94, reliefLabel: 'Tile travel', bloom: 29, haze: 45, exposure: 1.08 }],
+        ['Prism Ripple Floor', [2, 1, 1.16, 1], [5, '4c699c', 'ffb699', 1.07], [1, 1, 0.80, 0.93, -0.37, 0, 94, 0],
+          'Concentric pulses spread through a tessellation of triangular prisms. Each wave rolls across three directions of polished edges.', profile.towers,
+          { startZ: -6.4, yaw: 0.11, sky: true, relief: 0.96, reliefLabel: 'Prism travel', bloom: 30, haze: 38, exposure: 1.10 }],
+        ['Argyle Pulse Floor', [2, 2, 1.00, 2], [5, '492973', 'ccff72', 0.92], [1, 1, 0.84, 0.96, -0.38, 0, 92, 0],
+          'Diamond tiles rise in alternating bands, turning a field of purple enamel and lime inlays into a moving checkerboard.', profile.towers,
+          { startZ: 0.9, yaw: -0.18, sky: true, relief: 0.88, reliefLabel: 'Tile travel', bloom: 27, haze: 41, exposure: 1.12 }],
+        ['Mirror Fader Tunnel', [0, 4, 1.0, 3], [4, '364755', 'ff3e6b', 1.17], [1, 1, 0.76, 0.11, -0.02, 0, 86, 0],
+          'Long chrome bars step in and out like the faders on a four-sided equalizer, with ruby light on their moving edges.', profile.towers,
+          { startZ: -2.1, yaw: 0.04, relief: 0.99, reliefLabel: 'Fader travel', bloom: 31, haze: 41, exposure: 1.08 }],
+        ['Chevron Prism Tunnel', [7, 1, 1.10, 4], [4, '17473e', 'ffb254', 1.15], [1, 1, 0.77, 0.16, 0.04, 0, 85, 0],
+          'Broad chevron waves race along the three walls of a triangular shaft, tiled in green prisms and warm copper light.', profile.towers,
+          { startZ: -3.9, yaw: -0.035, relief: 0.98, reliefLabel: 'Prism travel', bloom: 30, haze: 39, exposure: 1.13 }],
+        ['Braided Chrome Floor', [2, 4, 1.06, 5], [5, '183b8e', 'dde86a', 1.03], [1, 1, 0.84, 1.04, -0.33, 0, 96, 0],
+          'Long steel slats catch two crossing waves, weaving pools of cobalt and chartreuse across the moving floor.', profile.towers,
+          { startZ: -1.4, yaw: 0.24, sky: true, relief: 0.99, reliefLabel: 'Slat travel', bloom: 31, haze: 39, exposure: 1.10 }],
+        ['Honeycomb Resonator', [1, 3, 1.0, 6], [4, '32465f', 'a5e1ff', 1.21], [1, 1, 0.78, 0.09, -0.01, 0, 85, 0],
+          'A corkscrew pulse travels around a six-sided tunnel lined with hexagonal pistons and ice-blue light strips.', profile.towers,
+          { startZ: -2.7, yaw: 0.06, relief: 0.93, reliefLabel: 'Piston travel', bloom: 33, haze: 38, exposure: 1.12 }],
+        ['Domino Breakwater', [2, 5, 1.16, 7], [5, '253650', 'ff963d', 1.20], [1, 1, 0.80, 0.80, -0.37, 0, 94, 0],
+          'Staggered steel blocks tip the wave forward in a fast rise and a long collapse, like an endless domino run.', profile.towers,
+          { startZ: 3.4, yaw: -0.20, sky: true, relief: 0.99, reliefLabel: 'Block travel', bloom: 30, haze: 35, exposure: 1.08 }],
+        ['Woven Glass Floor', [2, 6, 1.07, 10], [5, '16485b', '79f7d5', 0.94], [1, 1, 0.83, 0.86, -0.43, 0, 89, 0],
+          'Squares of glassy slats alternate direction in a basketweave. Standing waves lift the weave in place.', profile.towers,
+          { startZ: -2.3, yaw: 0.25, sky: true, relief: 0.97, reliefLabel: 'Slat travel', bloom: 24, haze: 33, exposure: 1.06 }],
+        ['Octagon Whirlpool', [2, 7, 1.14, 8], [5, '281859', 'b381ff', 1.21], [1, 1, 0.79, 1.00, -0.45, 0, 90, 0],
+          'Purple octagons and small square insets rise into repeating three-armed vortices.', profile.towers,
+          { startZ: -5.9, yaw: 0.10, sky: true, relief: 1.02, reliefLabel: 'Tile travel', bloom: 29, haze: 37, exposure: 1.12 }],
+        ['Pinwheel Plate Field', [2, 8, 1.13, 14], [5, '6a2344', 'ffce74', 1.04], [1, 1, 0.82, 1.05, -0.46, 0, 89, 0],
+          'Alternating triangular plates form pinwheels of rose enamel, with amber lenses following the rotating crests.', profile.towers,
+          { startZ: -4.7, yaw: -0.15, sky: true, relief: 1.06, reliefLabel: 'Plate travel', bloom: 28, haze: 38, exposure: 1.07 }],
+        ['Stereo Piston Tunnel', [0, 4, 1.05, 16], [4, '1e254e', 'f75db9', 1.21], [1, 1, 0.77, 0.06, 0.03, 0, 87, 0],
+          'Opposing waves run along two lanes of dark metal pistons, crossing under twin pink light strips.', profile.towers,
+          { startZ: -0.8, yaw: -0.055, relief: 1.00, reliefLabel: 'Piston travel', bloom: 31, haze: 38, exposure: 1.08 }],
+        ['Magnet Array', [0, 0, 1.12, 11], [4, '273946', '5cfff1', 1.08], [1, 1, 0.75, 0.17, -0.03, 0, 89, 0],
+          'A narrow bank of cyan-lit cubes sweeps across four walls, with two smaller ridges following it.', profile.towers,
+          { startZ: -1.9, yaw: 0.08, relief: 1.03, reliefLabel: 'Cube travel', bloom: 25, haze: 37, exposure: 1.08 }],
+        ['Ceramic Faultlines', [2, 1, 1.20, 15], [5, '844f41', 'ffb871', 0.96], [1, 1, 0.82, 1.05, -0.48, 0, 100, 0],
+          'Two branching wavefronts split and rejoin across a field of warm terracotta prisms.', profile.towers,
+          { startZ: -3.5, yaw: -0.22, sky: true, relief: 1.04, reliefLabel: 'Prism travel', bloom: 20, haze: 36, exposure: 1.08 }],
+        ['Luminous Lockstep', [1, 5, 1.07, 13], [4, '222856', 'bbc2ff', 1.11], [1, 1, 0.77, 0.18, 0.04, 0, 88, 0],
+          'Offset blocks stagger their strokes in three phases, making mechanical steps race along a six-sided shaft.', profile.towers,
+          { startZ: -2.8, yaw: 0.06, relief: 0.98, reliefLabel: 'Block travel', bloom: 28, haze: 38, exposure: 1.10 }],
+        ['Cobalt Cascade', [1, 7, 1.04, 19], [4, '102f79', '98d4ff', 1.28], [1, 1, 0.79, 0.11, 0.02, 0, 89, 0],
+          'A cobalt wave rolls from bank to bank around an octagon-and-square mosaic, with bright tick marks along the caps.', profile.towers,
+          { startZ: -3.6, yaw: -0.09, relief: 1.02, reliefLabel: 'Tile travel', bloom: 31, haze: 37, exposure: 1.09 }],
+        ['Obsidian Radar', [2, 7, 1.02, 9], [5, '21202f', 'b5ff5f', 1.34], [1, 1, 0.80, 0.80, -0.34, 0, 93, 0],
+          'Two sources send ripples through black octagons, with bright green interference where the wavefronts meet.', profile.towers,
+          { startZ: -6.8, yaw: 0.16, sky: true, relief: 1.02, reliefLabel: 'Tile travel', bloom: 27, haze: 31, exposure: 1.05 }],
+        ['Saffron Dune Engine', [2, 2, 1.20, 12], [5, '825021', 'ffcb67', 0.82], [1, 1, 0.83, 0.94, -0.33, 0, 96, 0],
+          'Broad, slow dunes pass under a field of saffron rhombi, revealing bronze sides at the steeper ridges.', profile.towers,
+          { startZ: 2.8, yaw: 0.25, sky: true, relief: 0.97, reliefLabel: 'Tile travel', bloom: 18, haze: 35, exposure: 1.06 }],
+        ['Opal Keys', [2, 0, 1.15, 20], [5, '55548c', 'aadffb', 1.03], [1, 1, 0.82, 1.02, -0.43, 0, 94, 0],
+          'Lit keycaps rise into little breathing domes that pulse at different times across the floor.', profile.towers,
+          { startZ: -4.3, yaw: -0.13, sky: true, relief: 0.97, reliefLabel: 'Key travel', bloom: 30, haze: 33, exposure: 1.12 }],
+        ['Neon Basket Tunnel', [0, 6, 0.98, 5], [4, '213353', 'e873ff', 1.19], [1, 1, 0.79, 0.13, -0.01, 0, 87, 0],
+          'Short slats alternate between horizontal and vertical bands, catching braided pulses of violet light.', profile.towers,
+          { startZ: -2.0, yaw: 0.05, relief: 1.02, reliefLabel: 'Slat travel', bloom: 29, haze: 41, exposure: 1.06 }],
+        ['Crimson Sawtooth', [7, 8, 1.02, 4], [4, '642237', 'ff6652', 1.01], [1, 1, 0.76, 0.12, 0.03, 0, 88, 0],
+          'Red steel wedges zigzag down a triangular shaft, with pulses running in toward the flight path.', profile.towers,
+          { startZ: -2.6, yaw: -0.055, relief: 1.02, reliefLabel: 'Wedge travel', bloom: 26, haze: 36, exposure: 1.09 }],
+        ['Hex Signal Bloom', [3, 3, 1.12, 1], [5, '164d37', '96fc64', 1.09], [1, 1, 0.76, 1.12, -0.42, 0, 97, 0],
+          'Large jade hexagons rise in rings that start on the flight path and spread out across the horizon.', profile.towers,
+          { startZ: -7.2, yaw: 0.03, sky: true, relief: 1.02, reliefLabel: 'Tile travel', bloom: 28, haze: 34, exposure: 1.10 }],
+        ['Diamond Echo Deck', [2, 2, 1.12, 18], [5, '253874', 'ff9890', 0.95], [1, 1, 0.79, 0.93, -0.41, 0, 94, 0],
+          'Nested diamond-shaped crests drift over slanted indigo tiles, showing rose highlights as the ridges cross.', profile.towers,
+          { startZ: -4.1, yaw: -0.25, sky: true, relief: 1.01, reliefLabel: 'Tile travel', bloom: 24, haze: 35, exposure: 1.08 }],
+        ['Tungsten Terraces', [2, 5, 1.06, 17], [5, '514740', 'f7d482', 0.98], [1, 1, 0.81, 1.06, -0.46, 0, 93, 0],
+          'Slow stepped terraces rise through warm, offset pavers, forming long straight ledges between each pulse.', profile.towers,
+          { startZ: -4.6, yaw: 0.14, sky: true, relief: 1.04, reliefLabel: 'Block travel', bloom: 20, haze: 31, exposure: 1.06 }],
+        ['Quartz Rotor', [1, 2, 1.15, 6], [4, '4a356a', 'ffd1ff', 1.11], [1, 1, 0.78, 0.06, -0.01, 0, 85, 0],
+          'Rows of lilac rhombi breathe inward in a helix, their slanted seams turning the light around the shaft.', profile.towers,
+          { startZ: -2.6, yaw: 0.044, relief: 1.04, reliefLabel: 'Tile travel', bloom: 25, haze: 40, exposure: 1.09 }],
+        ['Chrome Tide Gates', [0, 4, 1.12, 7], [4, '3a3d46', 'f8eee4', 1.12], [1, 1, 0.77, 0.19, -0.04, 0, 88, 0],
+          'Long chrome gates burst forward into a traveling crest, then retract to reveal the next row of white inlays.', profile.towers,
+          { startZ: -3.8, yaw: -0.07, relief: 1.02, reliefLabel: 'Gate travel', bloom: 23, haze: 33, exposure: 1.07 }],
+        ['Violet Pulse Vault', [1, 8, 0.99, 20], [4, '321a5e', '65edff', 1.20], [1, 1, 0.75, 0.15, 0.04, 0, 88, 0],
+          'Clusters of triangular push plates swell independently along six violet walls, with cyan lenses on their caps.', profile.towers,
+          { startZ: -2.5, yaw: 0.09, relief: 1.06, reliefLabel: 'Plate travel', bloom: 32, haze: 37, exposure: 1.12 }],
+        ['Between Two Tides', [4, 7, 1.10, 15], [4, '5d397a', 'ffab84', 1.15], [1, 1, 0.83, 0.03, 0.01, 0, 89, 0],
+          'Fly between a roof and floor of lilac octagons, with offset waves above and below and open sky to either side.', profile.towers,
+          { startZ: -4.5, yaw: 0.16, sky: true, relief: 1.03, reliefLabel: 'Tile travel', bloom: 26, haze: 34, exposure: 1.10 }],
+        ['Vertical Wave Canyon', [5, 5, 1.12, 16], [4, '194560', '76fff4', 1.20], [1, 1, 0.80, 0.03, 0.05, 0, 91, 0],
+          'Waves race in opposite directions along two towering walls of staggered steel blocks. The walls slowly rock as you fly between them.', profile.towers,
+          { startZ: -3.0, yaw: -0.17, sky: true, relief: 1.04, reliefLabel: 'Block travel', bloom: 28, haze: 33, exposure: 1.10 }],
+        ['Rolling Prism Gates', [6, 8, 1.14, 14], [4, '442657', 'ffce69', 1.19], [1, 1, 0.80, 0.06, 0.00, 0, 93, 0],
+          'Two banks of pinwheel tiles roll around the flight path, becoming a roof and floor and then opposing walls as the waves spiral along them.', profile.towers,
+          { startZ: -3.9, yaw: 0.11, sky: true, relief: 1.02, reliefLabel: 'Prism travel', bloom: 28, haze: 34, exposure: 1.10 }],
         ['Vacuum tube lane', [54, 1, 3.15, 0], [7, '4b342e', 'ff9041', 1.65], [1.11, 0.98, 0.84, 0.19, -0.03, 0.34, 63, 0], 'Rows of large valve envelopes sit in burnt ceramic collars with glowing orange windings.'],
         ['Arc furnace', [55, 4, 2.09, 0.08], [1, '44312f', 'ff6c2d', 1.91], [0.89, 1.13, 0.80, 0.27, -0.08, 0.42, 55, 0], 'Hot ceramic seams flash around round furnace doors above two cold rails.'],
         ['Mechanical memory', [56, 7, 2.85, 0], [1, '424d60', '80e9ee', 1.22], [1.16, 1.01, 0.94, -0.08, 0.07, 0.32, 58, 0], 'Stacked magnetic drums spin past cyan-lit read heads.'],
@@ -19660,8 +20351,9 @@ fn edgeResolveMain(@builtin(position) pixel: vec4f) -> @location(0) vec4f {
           'A downpour cuts luminous streaks through the glow between dark towers.', profile.exhibitVolume, { bloom: 31, haze: 74 }],
         ['Blueprint city', [32, 0, 2.10, 0.03], [4, '1b3d7f', '4d6caf', 0.24], [1.08, 1.13, 0.91, 0.43, -0.26, 0.21, 66, 0],
           'Fly through an architect’s drawing. Indigo building outlines and floor plans overlap on a pale field.', profile.exhibitVolume, { bloom: 0, haze: 118, exposure: 1.10 }],
-        ['Rooftop broadcast', [33, 0, 3.29, 0.08], [4, '2e1f74', 'b7fb8a', 2.25], [1.33, 1.14, 0.97, 0.06, 0.16, 0.28, 68, 0],
-          'Transmitters send expanding green rings across an indigo skyline. Overlapping signals light up the gaps between rooftops.', profile.exhibitVolume, { bloom: 35, haze: 76 }],
+        ['Rooftop broadcast', [rooftopBroadcast, 0, 3.29, 0.08], [4, '2a2552', 'b1f58d', 1.12], [1, 1, 0.86, 2.95, -0.11, 0, 97, 0],
+          'Skim over wet rooftops at blue hour, past blinking antenna towers and dishes that launch translucent green domes into the haze.', profile.exhibitVolume,
+          { bloom: 30, haze: 48, relief: 0.97, reliefLabel: 'Signal strength', texture: 80, sky: true, startZ: -21.6, yaw: 0.01, travelScale: 0.82, exposure: 1.10 }],
       ],
       wax: [
         ['Lava lamp subway', [10, 0, 3.35, 0.13], [4, '20537d', 'ff612d', 2.05], [1.03, 1.04, 0.87, 0.02, 0.02, 0.31, 58, 0],
@@ -20534,6 +21226,7 @@ fn edgeResolveMain(@builtin(position) pixel: vec4f) -> @location(0) vec4f {
     function allowsPalette(item, id) {
       const form = item.form[0];
       if (form === profile.cedar) return id === 28;
+      if (id >= 39) return form === profile.towers;
       if (item.exhibit) return id >= 35;
       if (id === 34) return form === profile.cloudTunnel || form === profile.deck;
       return id < 35 && isCloudForm(form) === (id >= 24 && id <= 26);
@@ -20618,7 +21311,8 @@ fn edgeResolveMain(@builtin(position) pixel: vec4f) -> @location(0) vec4f {
       sky.checked = Boolean(preset.sky);
       const cloud = isCloudForm(preset.form[0]);
       const exhibit = Boolean(preset.exhibit);
-      const atmosphere = preset.form[0] === profile.exhibitVolume;
+      const rooftop = preset.form[0] === profile.exhibitVolume && preset.exhibit[0] === rooftopBroadcast;
+      const atmosphere = preset.form[0] === profile.exhibitVolume && !rooftop;
       const wax = preset.form[0] === profile.lavaLamp;
       viewRange.value = preset.range ?? (cloud ? 66 : 72);
       const layered = preset.form[0] === profile.cloudTunnel || preset.form[0] === profile.deck;
@@ -20645,9 +21339,9 @@ fn edgeResolveMain(@builtin(position) pixel: vec4f) -> @location(0) vec4f {
         || (motif >= 72 && motif <= 87) || motif === volcanicPlume || motif === moonlitFarm || motif === pacificCliffDrive || [91, 93, 108, 115, 116, 129, 130, 133].includes(motif)))
         || (atmosphere && ((motif >= 16 && motif <= 18) || motif === 26 || motif === 32));
       byId('sky-label').textContent = cedar ? 'Twilight fill' : forest ? 'Moonlight fill'
-        : lanternMarket ? 'Moonlight fill' : windowRain ? 'Streetlights' : combJelly ? 'Light from above' : towers ? 'Show sky' : preset.living ? 'Low ambient fill' : wax ? 'Chamber lighting' : exhibit && !daylight ? 'Starfield' : openSkyScene() ? 'Show sky' : 'Show sky at the exit';
-      sky.disabled = (preset.form[0] === profile.exhibit && !preset.living) || (towers && motif < 2) || tentacles;
-      byId('layers-slider').hidden = machine || lanternMarket || towers || motif === pacificCliffDrive;
+        : lanternMarket ? 'Moonlight fill' : windowRain ? 'Streetlights' : combJelly ? 'Light from above' : towers || rooftop ? 'Show sky' : preset.living ? 'Low ambient fill' : wax ? 'Chamber lighting' : exhibit && !daylight ? 'Starfield' : openSkyScene() ? 'Show sky' : 'Show sky at the exit';
+      sky.disabled = (preset.form[0] === profile.exhibit && !preset.living) || (towers && (motif < 2 || motif === 7)) || tentacles;
+      byId('layers-slider').hidden = machine || lanternMarket || towers || rooftop || motif === pacificCliffDrive;
       byId('layers-label').textContent = windowRain ? 'Rain density' : combJelly ? 'Comb plate density' : tentacles ? 'Arm detail' : forest || cedar ? 'Fern detail' : cloud ? 'Cloud layers' : geometric || fractal ? 'Fractal levels'
         : preset.marine ? 'Frond density' : wax ? 'Wax grain scale' : exhibit ? (preset.exhibit[0] === 1 && !atmosphere ? 'Nested frames' : 'Detail scale') : 'Octaves';
       byId('relief-label').textContent = preset.reliefLabel ?? (windowRain ? 'Refraction' : combJelly ? 'Gel density' : preset.marine || fractal ? 'Growth thickness' : wax ? 'Wax thickness' : tentacles ? 'Arm thickness' : atmosphere ? 'Volume strength' : 'Wall relief');
@@ -20947,6 +21641,7 @@ fn edgeResolveMain(@builtin(position) pixel: vec4f) -> @location(0) vec4f {
         : { key: 'tentacles', family: 7, water: false, label: 'tentacles' };
       if (form === profile.cedar) return { key: 'cedar', family: 6, water: false, label: 'cedar forest' };
       if (form === profile.exhibit || form === profile.openExhibit) return { key: `exhibit:${Math.floor((motif ?? 0) / 12)}`, family: 5, water: false, label: 'sculpture' };
+      if (form === profile.exhibitVolume && motif === rooftopBroadcast) return { key: 'rooftop-broadcast', rooftop: true, label: 'rooftop broadcast' };
       if (form === profile.exhibitVolume) return { key: 'exhibit-volume', cloud: true, exhibitVolume: true, label: 'atmosphere' };
       if (form === profile.cloudTunnel || form === profile.deck) {
         return { key: 'layered-cloud', cloud: true, layered: true, label: 'layered cloud' };
@@ -21693,7 +22388,7 @@ fn edgeResolveMain(@builtin(position) pixel: vec4f) -> @location(0) vec4f {
 
       function scenePipeline(scene) {
         if (!scenes.has(scene.key)) {
-          const entry = scene.towers ? 'towerMain' : scene.market ? 'lanternMarketMain' : scene.windowRain ? 'windowRainMain' : scene.combJelly ? 'combJellyMain' : scene.fractal ? 'fractalMain' : scene.halloween ? 'halloweenMain' : scene.volcanic ? 'volcanicMain' : scene.lava ? 'lavaLampMain' : scene.exhibitVolume ? 'exhibitVolumeMain' : scene.layered ? 'layeredCloudMain'
+          const entry = scene.towers ? 'towerMain' : scene.rooftop ? 'rooftopBroadcastMain' : scene.market ? 'lanternMarketMain' : scene.windowRain ? 'windowRainMain' : scene.combJelly ? 'combJellyMain' : scene.fractal ? 'fractalMain' : scene.halloween ? 'halloweenMain' : scene.volcanic ? 'volcanicMain' : scene.lava ? 'lavaLampMain' : scene.exhibitVolume ? 'exhibitVolumeMain' : scene.layered ? 'layeredCloudMain'
             : scene.cloud ? 'volumeMain' : 'fragmentMain';
           const constants = scene.halloween ? { halloweenMotif: scene.halloween }
             : { sceneFamily: scene.family ?? 0, waterEnabled: Boolean(scene.water) };
